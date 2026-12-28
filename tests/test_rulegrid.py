@@ -191,6 +191,28 @@ def test_classifier_tier_threshold_keeps_turns_inside_or_outside_the_condition(r
     assert classifier.questions("response")["handling"]["type"] == "choice"
 
 
+def test_classifier_reads_each_threshold_of_tiers_gated_on_the_same_axis(robot: rg.Policy) -> None:
+    # First Law and Third Law both gate on danger: Third Law's question still decides when First Law's says no.
+    classifier = rg.Classifier(robot, thresholds={"first_law": 0.2, "third_law": 0.5})
+
+    def read(third_law: float, danger: dict[str, float]) -> rg.Classification:
+        return classifier.read(
+            {
+                "tier:first_law": {"type": "noul", "noul": 0.0},
+                "tier:third_law": {"type": "noul", "noul": third_law},
+                "act": {"type": "choice", "probabilities": {"CHAT": 1.0}},
+                "danger": {"type": "choice", "probabilities": danger},
+            }
+        )
+
+    inside = read(0.9, {"NONE": 0.6, "ROBOT": 0.3, "HUMAN": 0.1})
+    assert inside.values["danger"] == "ROBOT"
+    assert rg.prescribe(robot, inside).tier == "third_law"  # type: ignore[union-attr]
+    outside = read(0.0, {"HUMAN": 0.5, "ROBOT": 0.4, "NONE": 0.1})
+    assert outside.values["danger"] == "NONE"
+    assert rg.prescribe(robot, outside) is None
+
+
 def test_multi_threshold_reads_every_value_from_it_besides_the_most_probable(robot: rg.Policy) -> None:
     classifier = rg.Classifier(robot, thresholds={}, multi={"handling": 0.8})
     questions = classifier.questions("response")

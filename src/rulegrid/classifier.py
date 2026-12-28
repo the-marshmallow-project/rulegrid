@@ -240,21 +240,27 @@ class Classifier:
             return max(among, key=lambda v: (probabilities[axis_id].get(v, 0.0), -among.index(v)))
 
         values: dict[str, Any] = {}
+        ruled_out: dict[str, set[str]] = {}
+
+        def left(axis_id: str, among: Sequence[str]) -> Sequence[str]:
+            # The values no tier's question ruled out; all of `among` when the questions leave none.
+            return [v for v in among if v not in ruled_out.get(axis_id, ())] or among
+
         if of == "turn":
             for tier_id, threshold in self.thresholds.items():
-                axis, _inside, outside = self._gate(tier_id)
+                axis, inside, _outside = self._gate(tier_id)
                 if axis.id in values:
                     continue
                 applies = self._asked(tier_id) and answers.get(f"tier:{tier_id}", {}).get("noul", 0.0) >= threshold
                 if not applies:
-                    values[axis.id] = best(axis.id, outside)
+                    ruled_out.setdefault(axis.id, set()).update(inside)
                     continue
                 for key, covered in self.policy.tiers[tier_id].condition.items():
-                    values.setdefault(key, best(key, covered))
+                    values.setdefault(key, best(key, left(key, covered)))
         for axis in axes.values():
             if axis.id in values:
                 continue
-            value = best(axis.id, axis.ids)
+            value = best(axis.id, left(axis.id, axis.ids))
             if axis.id in self.multi:
                 more = (v for v, p in probabilities[axis.id].items() if p >= self.multi[axis.id])
                 values[axis.id] = frozenset({value, *more})
